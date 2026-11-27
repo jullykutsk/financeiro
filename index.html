@@ -363,6 +363,32 @@
             return db.categoriasPersonalizadas;
         }
 
+        function sincronizarFaturaMes(mesChave, comprasAtualizadas) {
+            if (!db.faturas) db.faturas = {};
+            let total = comprasAtualizadas.reduce((acc, c) => acc + c.valor, 0);
+            db.faturas[mesChave] = {
+                faturaFechada: total,
+                compras: comprasAtualizadas
+            };
+        }
+
+        function zerarValoresCartao(nomeCartao) {
+            let mesChave = document.getElementById('seletorMes').value;
+            let comprasAtuais = obterComprasEParcelasDoMes(mesChave);
+            let restantes = comprasAtuais.filter(c => (c.cartao || "").toLowerCase() !== nomeCartao.toLowerCase());
+
+            if (restantes.length === comprasAtuais.length) {
+                alert(`Não há lançamentos no cartão "${nomeCartao}" neste mês.`);
+                return;
+            }
+
+            if (confirm(`Apagar todos os lançamentos do cartão "${nomeCartao}" em ${mesChave} para começar do zero?`)) {
+                sincronizarFaturaMes(mesChave, restantes);
+                localStorage.setItem('mindcash_db_v1', JSON.stringify(db));
+                renderizarTela();
+            }
+        }
+
         function adicionarNovaCategoria() {
             let input = document.getElementById('novaCategoriaInput');
             let nome = input.value.trim();
@@ -422,6 +448,7 @@
                                     compra.cartao = db.cartoesPersonalizados[0] || "";
                                 }
                             });
+                            db.faturas[mes].faturaFechada = db.faturas[mes].compras.reduce((acc, c) => acc + c.valor, 0);
                         }
                     });
                 }
@@ -547,7 +574,6 @@
             let elemento = document.getElementById('conteudoPDF');
             let mesAtual = document.getElementById('seletorMes').value;
             
-            // Garante que o painel de Raio-X esteja expandido para sair completo no PDF
             let painelRaioX = document.getElementById('conteudoPainelRaioX');
             let estavaFechado = painelRaioX.classList.contains('hidden');
             if (estavaFechado) {
@@ -783,7 +809,6 @@
         function extrairDadosFatura(linhas, cartaoSelecionado) {
             let mesChave = document.getElementById('seletorMes').value;
             let novasCompras = [];
-            let somaValoresNovos = 0;
 
             if (!db.regrasCategorias) db.regrasCategorias = {};
             let primeiraCat = obterListaCategorias()[0] || "Pessoal";
@@ -844,28 +869,21 @@
                 }
 
                 novasCompras.push({ descricao: nomeUpper, cartao: cartaoSelecionado, categoria, parcela, valor, nota: "" });
-                somaValoresNovos += valor;
             });
 
-            if (!db.faturas) db.faturas = {};
-            if (!db.faturas[mesChave]) {
-                db.faturas[mesChave] = { faturaFechada: somaValoresNovos, compras: novasCompras };
-            } else {
-                db.faturas[mesChave].compras = db.faturas[mesChave].compras.concat(novasCompras);
-                db.faturas[mesChave].faturaFechada = db.faturas[mesChave].compras.reduce((acc, c) => acc + c.valor, 0);
-            }
+            let comprasExistentes = obterComprasEParcelasDoMes(mesChave);
+            sincronizarFaturaMes(mesChave, comprasExistentes.concat(novasCompras));
 
             localStorage.setItem('mindcash_db_v1', JSON.stringify(db));
             renderizarTela();
         }
 
         function obterComprasEParcelasDoMes(mesAlvoStr) {
-            let resultado = [];
-
-            if (db.faturas && db.faturas[mesAlvoStr] && db.faturas[mesAlvoStr].compras) {
+            if (db.faturas && db.faturas[mesAlvoStr] && Array.isArray(db.faturas[mesAlvoStr].compras)) {
                 return JSON.parse(JSON.stringify(db.faturas[mesAlvoStr].compras));
             }
 
+            let resultado = [];
             let [anoAlvo, mesAlvo] = mesAlvoStr.split('-').map(Number);
 
             if (db.faturas) {
@@ -921,13 +939,8 @@
             }
             
             if (comprasMes[index]) {
-                let itemModificado = comprasMes[index];
-                itemModificado.cartao = novoCartao;
-
-                if (db.faturas && db.faturas[mesChave] && db.faturas[mesChave].compras[index]) {
-                    db.faturas[mesChave].compras[index].cartao = novoCartao;
-                }
-
+                comprasMes[index].cartao = novoCartao;
+                sincronizarFaturaMes(mesChave, comprasMes);
                 localStorage.setItem('mindcash_db_v1', JSON.stringify(db));
                 renderizarTela();
             }
@@ -944,10 +957,7 @@
                 if (!db.regrasCategorias) db.regrasCategorias = {};
                 db.regrasCategorias[itemModificado.descricao] = novaCategoria;
 
-                if (db.faturas && db.faturas[mesChave] && db.faturas[mesChave].compras[index]) {
-                    db.faturas[mesChave].compras[index].categoria = novaCategoria;
-                }
-
+                sincronizarFaturaMes(mesChave, comprasMes);
                 localStorage.setItem('mindcash_db_v1', JSON.stringify(db));
                 renderizarTela();
             }
@@ -955,17 +965,20 @@
 
         function alterarNota(index, novaNota) {
             let mesChave = document.getElementById('seletorMes').value;
-            if (db.faturas && db.faturas[mesChave] && db.faturas[mesChave].compras[index]) {
-                db.faturas[mesChave].compras[index].nota = novaNota;
+            let comprasMes = obterComprasEParcelasDoMes(mesChave);
+            if (comprasMes[index]) {
+                comprasMes[index].nota = novaNota;
+                sincronizarFaturaMes(mesChave, comprasMes);
                 localStorage.setItem('mindcash_db_v1', JSON.stringify(db));
             }
         }
 
         function excluirItemRaioX(index) {
             let mesChave = document.getElementById('seletorMes').value;
-            if (db.faturas && db.faturas[mesChave] && db.faturas[mesChave].compras) {
-                db.faturas[mesChave].compras.splice(index, 1);
-                db.faturas[mesChave].faturaFechada = db.faturas[mesChave].compras.reduce((acc, c) => acc + c.valor, 0);
+            let comprasMes = obterComprasEParcelasDoMes(mesChave);
+            if (comprasMes[index]) {
+                comprasMes.splice(index, 1);
+                sincronizarFaturaMes(mesChave, comprasMes);
                 localStorage.setItem('mindcash_db_v1', JSON.stringify(db));
                 renderizarTela();
             }
@@ -977,9 +990,7 @@
             let categoriasDisponiveis = obterListaCategorias();
             
             let comprasMes = obterComprasEParcelasDoMes(mesChave);
-            let valorFaturaMes = (db.faturas && db.faturas[mesChave]) 
-                ? db.faturas[mesChave].faturaFechada 
-                : comprasMes.reduce((acc, c) => acc + c.valor, 0);
+            let valorFaturaMes = comprasMes.reduce((acc, c) => acc + c.valor, 0);
 
             let totalEntradas = 0;
             let totalFixosEmprestimos = 0;
@@ -1082,7 +1093,10 @@
                     let card = document.createElement('div');
                     card.className = `p-2.5 rounded-2xl border text-left shadow-sm transition ${valor > 0 ? 'bg-[#22272c] border-[#3b434a]' : 'bg-[#1a1e23]/50 border-[#2d333b] text-[#9fa8b0]'}`;
                     card.innerHTML = `
-                        <p class="text-[9px] font-bold text-[#9fa8b0] uppercase tracking-tight truncate">${cart}</p>
+                        <div class="flex items-center justify-between gap-1">
+                            <p class="text-[9px] font-bold text-[#9fa8b0] uppercase tracking-tight truncate">${cart}</p>
+                            ${valor > 0 ? `<button onclick="event.stopPropagation(); zerarValoresCartao('${cart.replace(/'/g, "\\'")}')" class="nao-imprimir text-[9px] text-[#d9777f] hover:underline font-bold shrink-0" title="Zerar gastos deste cartão no mês">Zerar</button>` : ''}
+                        </div>
                         <p class="text-[11px] font-black mt-1 ${valor > 0 ? 'text-[#d9777f]' : 'text-[#9fa8b0]/50'}">R$ ${valor.toLocaleString('pt-BR', {minimumFractionDigits: 2})}</p>
                     `;
                     containerCardsCartoes.appendChild(card);
@@ -1099,7 +1113,7 @@
                 extras.forEach(cart => {
                     let badge = document.createElement('div');
                     badge.className = "flex items-center gap-1 bg-[#1a1e23] border border-[#3b434a] px-2.5 py-1 rounded-xl text-[10px] text-[#f4f1ea]";
-                    badge.innerHTML = `<span>${cart}</span> <button onclick="apagarCartaoPersonalizado('${cart}')" class="text-[#d9777f] font-bold ml-1 hover:scale-110 transition" title="Apagar">✕</button>`;
+                    badge.innerHTML = `<span>${cart}</span> <button onclick="apagarCartaoPersonalizado('${cart.replace(/'/g, "\\'")}')" class="text-[#d9777f] font-bold ml-1 hover:scale-110 transition" title="Apagar">✕</button>`;
                     listaGerirCartoes.appendChild(badge);
                 });
             }
@@ -1137,7 +1151,7 @@
             categoriasDisponiveis.forEach(cat => {
                 let badge = document.createElement('div');
                 badge.className = "flex items-center gap-1 bg-[#1a1e23] border border-[#3b434a] px-2.5 py-1 rounded-xl text-[10px] text-[#f4f1ea]";
-                badge.innerHTML = `<span>${cat}</span> <button onclick="apagarCategoria('${cat}')" class="text-[#d9777f] font-bold ml-1 hover:scale-110 transition" title="Apagar">✕</button>`;
+                badge.innerHTML = `<span>${cat}</span> <button onclick="apagarCategoria('${cat.replace(/'/g, "\\'")}')" class="text-[#d9777f] font-bold ml-1 hover:scale-110 transition" title="Apagar">✕</button>`;
                 listaGerirCats.appendChild(badge);
             });
 
