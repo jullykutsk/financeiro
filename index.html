@@ -203,8 +203,13 @@
                 
                 <div id="conteudoPainelCartoes" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 transition-all duration-300 hidden"></div>
                 
-                <div id="painelGerirCartoes" class="nao-imprimir pt-2.5 border-t border-[#3b434a]/50 hidden">
-                    <p class="text-[10px] text-[#9fa8b0] mb-1.5 font-semibold">Cartões criados:</p>
+                <div id="painelGerirCartoes" class="nao-imprimir pt-2.5 border-t border-[#3b434a]/50 hidden space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-[10px] text-[#9fa8b0] font-semibold">Cartões criados:</p>
+                        <button onclick="zerarTodosCartoesMes()" class="text-[10px] bg-[#36272a] hover:bg-[#4a3237] text-[#d9777f] border border-[#d9777f]/40 px-2.5 py-1 rounded-xl font-bold transition">
+                            Zerar todos do mês
+                        </button>
+                    </div>
                     <div id="listaCartoesPersonalizados" class="flex flex-wrap gap-1.5"></div>
                 </div>
             </div>
@@ -384,6 +389,22 @@
 
             if (confirm(`Apagar todos os lançamentos do cartão "${nomeCartao}" em ${mesChave} para começar do zero?`)) {
                 sincronizarFaturaMes(mesChave, restantes);
+                localStorage.setItem('mindcash_db_v1', JSON.stringify(db));
+                renderizarTela();
+            }
+        }
+
+        function zerarTodosCartoesMes() {
+            let mesChave = document.getElementById('seletorMes').value;
+            let comprasAtuais = obterComprasEParcelasDoMes(mesChave);
+
+            if (comprasAtuais.length === 0) {
+                alert(`Não há lançamentos de cartão em ${mesChave} para zerar.`);
+                return;
+            }
+
+            if (confirm(`Apagar TODOS os lançamentos de cartões em ${mesChave} para começar do zero?`)) {
+                sincronizarFaturaMes(mesChave, []);
                 localStorage.setItem('mindcash_db_v1', JSON.stringify(db));
                 renderizarTela();
             }
